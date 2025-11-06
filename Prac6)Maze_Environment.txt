@@ -1,0 +1,113 @@
+import numpy as np
+
+# Optional: for reproducibility
+np.random.seed(0)
+
+# --- 1. Environment Definition ---
+MAZE = np.array([
+    [2, 0, 1, 0, 1],
+    [0, 0, 0, 0, 0],
+    [1, 1, 0, 1, 0],
+    [0, 0, 0, 0, 0],
+    [1, 0, 1, 0, 3]
+])
+
+ROWS, COLS = MAZE.shape
+NUM_STATES = ROWS * COLS
+NUM_ACTIONS = 4  # 0: Up, 1: Down, 2: Left, 3: Right
+
+# Ensure start position is plain Python ints
+START_POS = tuple(map(int, np.argwhere(MAZE == 2)[0]))
+START_STATE = START_POS[0] * COLS + START_POS[1]
+
+def get_reward(r, c):
+    """Assigns reward based on the cell content."""
+    return int(100 if MAZE[r, c] == 3 else -1)
+
+def take_action(r, c, action_index):
+    """Determines the next position and reward after an action."""
+    dr = [-1, 1, 0, 0]  # Row changes
+    dc = [0, 0, -1, 1]  # Col changes
+    
+    nr, nc = r + dr[action_index], c + dc[action_index]
+    
+    # Boundary and Wall Checks
+    if not (0 <= nr < ROWS and 0 <= nc < COLS) or MAZE[nr, nc] == 1:
+        # Invalid move: stay in place and apply a large penalty
+        next_state = r * COLS + c
+        reward = -10 
+        return int(next_state), int(r), int(c), int(reward)
+    
+    # Valid move
+    reward = get_reward(nr, nc)
+    next_state = nr * COLS + nc
+    return int(next_state), int(nr), int(nc), int(reward)
+
+# --- 2. Q-Learning Implementation ---
+LEARNING_RATE = 0.8   # Alpha (α)
+DISCOUNT_FACTOR = 0.95 # Gamma (γ)
+EPISODES = 2000
+EPSILON = 0.1
+
+Q_TABLE = np.zeros((NUM_STATES, NUM_ACTIONS), dtype=float)
+
+for episode in range(EPISODES):
+    # Reset agent at the start of each episode
+    r, c = START_POS
+    current_state = START_STATE
+    
+    # Linear epsilon decay down to 0.01
+    current_epsilon = max(0.01, EPSILON * (1 - (episode / EPISODES)))
+    
+    # Run until goal (cell value 3) is reached
+    while MAZE[r, c] != 3:
+        # 1. Choose Action (Epsilon-Greedy Strategy)
+        if np.random.rand() < current_epsilon:
+            action = np.random.choice(NUM_ACTIONS)  # Explore
+        else:
+            action = int(np.argmax(Q_TABLE[current_state, :]))  # Exploit
+            
+        # 2. Take Action and Observe Outcome
+        next_state, nr, nc, reward = take_action(r, c, action)
+        
+        # 3. Update the Q-Table (Q-Learning Formula)
+        max_q_next = float(np.max(Q_TABLE[next_state, :]))
+        old_q = Q_TABLE[current_state, action]
+        
+        # New Q-value = (1-α)Old Q + α(Reward + γ*Max Q_next - Old Q)
+        new_q = old_q + LEARNING_RATE * (reward + DISCOUNT_FACTOR * max_q_next - old_q)
+        Q_TABLE[current_state, action] = new_q
+        
+        # 4. Move to the next state
+        current_state = next_state
+        r, c = int(nr), int(nc)
+
+# --- 3. Path Finding using Learned Policy ---
+# Start from the initial position
+r, c = START_POS
+current_state = START_STATE
+path = [(int(r), int(c))]
+steps = 0
+MAX_STEPS = 100  # Safety break to prevent infinite loops
+
+# Find the Optimal Path (greedy w.r.t. learned policy)
+while MAZE[r, c] != 3 and steps < MAX_STEPS:
+    current_state = r * COLS + c
+    
+    # Exploit only: Choose the action with the highest Q-value
+    action = int(np.argmax(Q_TABLE[current_state, :]))
+    
+    # Take action (reuse the take_action function)
+    _, nr, nc, _ = take_action(r, c, action)
+    
+    # If the agent is stuck (stays in the same cell), stop
+    if (nr, nc) == (r, c) and steps > 0:
+        break
+
+    r, c = int(nr), int(nc)
+    path.append((r, c))
+    steps += 1
+
+# print as "(r,c)->(r,c)->..."
+arrow = "->".join(f"({pr},{pc})" for pr, pc in path)
+print(f"\nPath found in {steps} steps: {arrow}")
